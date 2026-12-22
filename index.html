@@ -2,7 +2,17 @@
 <html lang="en">
 <head>
  <meta charset="UTF-8" />
- <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+ <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+ <meta name="description" content="Adult IV Vancomycin clinical decision support portal for DoseMeRx, iHD 15-Day Planner, and Dose by Levels workflows." />
+ <meta name="theme-color" content="#001E44" />
+ <meta name="mobile-web-app-capable" content="yes" />
+ <meta name="apple-mobile-web-app-capable" content="yes" />
+ <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+ <meta name="apple-mobile-web-app-title" content="Vanc PK Suite" />
+ <link rel="manifest" href="./manifest.webmanifest" />
+ <link rel="icon" type="image/svg+xml" href="./icons/icon.svg" />
+ <link rel="icon" type="image/png" sizes="32x32" href="./icons/favicon-32.png" />
+ <link rel="apple-touch-icon" sizes="180x180" href="./icons/apple-touch-icon.png" />
  <title>PSH Adult IV Vancomycin Clinical Dosing Suite</title>
  <script src="https://cdn.tailwindcss.com"></script>
  <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -11,6 +21,10 @@
  <style>
  body {
  font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+ padding-bottom: env(safe-area-inset-bottom);
+ }
+ header.pwa-safe-header {
+ padding-top: env(safe-area-inset-top);
  }
  .tab-btn-active {
  background-color: #ffffff;
@@ -30,7 +44,7 @@
 <body class="bg-slate-100 text-slate-900 min-h-screen flex flex-col overflow-x-hidden">
 
  <!-- Unified Clinical Suite Navigation Header -->
- <header class="bg-gradient-to-r from-[#001E44] via-[#092c5c] to-[#001E44] text-white border-b border-blue-900/80 shadow-lg sticky top-0 z-50">
+ <header class="pwa-safe-header bg-gradient-to-r from-[#001E44] via-[#092c5c] to-[#001E44] text-white border-b border-blue-900/80 shadow-lg sticky top-0 z-50">
  <div class="max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-8 py-3">
  <div class="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
 
@@ -56,6 +70,19 @@
  IV Vancomycin Clinical Dosing &amp; PK Suite
  </h1>
  </div>
+ </div>
+ <div class="flex items-center gap-2">
+ <span id="pwa-offline-badge" class="hidden items-center gap-1.5 px-2.5 py-1 rounded-lg bg-amber-500/20 border border-amber-400/40 text-amber-200 text-[11px] font-bold">
+ <span class="w-2 h-2 rounded-full bg-amber-400"></span>
+ Offline
+ </span>
+ <button id="pwa-install-btn" type="button"
+ class="hidden items-center gap-1.5 px-3 py-1.5 rounded-xl bg-blue-500/25 hover:bg-blue-500/40 border border-blue-300/40 text-white text-xs font-bold transition active:scale-95 cursor-pointer">
+ <svg class="w-4 h-4 text-blue-200" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+ <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v2a2 2 0 002 2h12a2 2 0 002-2v-2M7 10l5 5m0 0l5-5m-5 5V4" />
+ </svg>
+ <span>Install App</span>
+ </button>
  </div>
  </div>
 
@@ -5044,6 +5071,106 @@ Random vancomycin level is ${validLevel.toFixed(1)} mcg/mL (< 18 mcg/mL), obtain
  }
  });
  });
+
+ // PWA: Support direct pathway shortcuts (?tab=dosemerx | ihd | levels)
+ (function initShortcutTab() {
+ const params = new URLSearchParams(window.location.search);
+ const tab = params.get('tab');
+ if (tab && tabIds.includes(tab)) {
+ switchTab(tab);
+ }
+ })();
+
+ // PWA: Online/Offline status indicator
+ (function initOfflineIndicator() {
+ const badge = document.getElementById('pwa-offline-badge');
+ if (!badge) return;
+ function updateOnlineStatus() {
+ if (navigator.onLine) {
+ badge.classList.add('hidden');
+ badge.classList.remove('inline-flex');
+ } else {
+ badge.classList.remove('hidden');
+ badge.classList.add('inline-flex');
+ }
+ }
+ window.addEventListener('online', updateOnlineStatus);
+ window.addEventListener('offline', updateOnlineStatus);
+ updateOnlineStatus();
+ })();
+
+ // PWA: Install prompt button
+ (function initInstallPrompt() {
+ const installBtn = document.getElementById('pwa-install-btn');
+ if (!installBtn) return;
+ let deferredPrompt = null;
+
+ const isStandalone =
+ window.matchMedia('(display-mode: standalone)').matches ||
+ window.navigator.standalone === true;
+
+ if (isStandalone) return;
+
+ window.addEventListener('beforeinstallprompt', (e) => {
+ e.preventDefault();
+ deferredPrompt = e;
+ installBtn.classList.remove('hidden');
+ installBtn.classList.add('inline-flex');
+ });
+
+ installBtn.addEventListener('click', async () => {
+ if (!deferredPrompt) return;
+ deferredPrompt.prompt();
+ await deferredPrompt.userChoice;
+ deferredPrompt = null;
+ installBtn.classList.add('hidden');
+ installBtn.classList.remove('inline-flex');
+ });
+
+ window.addEventListener('appinstalled', () => {
+ deferredPrompt = null;
+ installBtn.classList.add('hidden');
+ installBtn.classList.remove('inline-flex');
+ });
+ })();
+
+ // PWA: Service Worker registration & update banner
+ (function registerServiceWorker() {
+ if (!('serviceWorker' in navigator)) return;
+ if (window.location.protocol !== 'https:' && window.location.hostname !== 'localhost' && window.location.hostname !== '127.0.0.1') {
+ return;
+ }
+
+ window.addEventListener('load', async () => {
+ try {
+ const reg = await navigator.serviceWorker.register('./sw.js', { scope: './' });
+
+ reg.addEventListener('updatefound', () => {
+ const newWorker = reg.installing;
+ if (!newWorker) return;
+ newWorker.addEventListener('statechange', () => {
+ if (newWorker.state === 'installed' && navigator.serviceWorker.controller) {
+ const toast = document.createElement('div');
+ toast.className = 'fixed bottom-4 right-4 z-[9999] flex items-center gap-3 bg-slate-900 text-white px-4 py-3 rounded-2xl shadow-2xl border border-blue-400/30 text-xs font-semibold';
+ toast.innerHTML = '<span>A new version of Vanc PK Suite is available.</span>';
+ const btn = document.createElement('button');
+ btn.type = 'button';
+ btn.textContent = 'Update';
+ btn.className = 'px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-bold cursor-pointer';
+ btn.addEventListener('click', () => {
+ newWorker.postMessage({ type: 'SKIP_WAITING' });
+ window.location.reload();
+ });
+ toast.appendChild(btn);
+ document.body.appendChild(toast);
+ }
+ });
+ });
+ } catch (err) {
+ console.warn('Service worker registration failed:', err);
+ }
+ });
+ })();
  </script>
 </body>
 </html>
